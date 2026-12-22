@@ -44,6 +44,45 @@ export function buildMatchups(sides, mySide, nameOf = () => undefined) {
     .sort((x, y) => Number(y.mine) - Number(x.mine));
 }
 
+// Weeks where a league can still be playing legs Sleeper has no matchup for:
+// it stops pairing teams once its own bracket is done with them, but a
+// best-of-three in the loser bracket runs on.
+export const CUSTOM_OPPONENT_WEEKS = [16, 17];
+
+/** May you pick an opponent? Only when Sleeper itself shows you without one. */
+export function canPickOpponent(pairs, week) {
+  const mine = (pairs || []).find((m) => m.mine);
+  return CUSTOM_OPPONENT_WEEKS.includes(Number(week)) && Boolean(mine?.a) && !mine.b;
+}
+
+/** Every other roster in the league: [{rosterId, name}], by name. */
+export function opponentChoices(pairs) {
+  const out = [];
+  for (const m of pairs || []) {
+    if (!m.mine && m.a) out.push({ rosterId: m.a.roster_id, name: m.aName });
+    if (!m.mine && m.b) out.push({ rosterId: m.b.roster_id, name: m.bName });
+  }
+  return out.sort((x, y) => String(x.name).localeCompare(String(y.name)));
+}
+
+/**
+ * Put the locked opponent opposite you. Takes buildMatchups output and returns
+ * a new list; a no-op whenever Sleeper has a real matchup for you, so the lock
+ * can never override one. The opponent's own one-sided entry is dropped (they
+ * are in yours now), but a real Sleeper matchup of theirs stays.
+ */
+export function applyCustomOpponent(pairs, week, rosterId) {
+  if (rosterId == null || !canPickOpponent(pairs, week)) return pairs;
+  const choice = opponentChoices(pairs).find((c) => c.rosterId === rosterId);
+  if (!choice) return pairs; // no longer in the league
+  const theirs = pairs.find((m) =>
+    !m.mine && (m.a?.roster_id === rosterId || m.b?.roster_id === rosterId));
+  const b = theirs.a?.roster_id === rosterId ? theirs.a : theirs.b;
+  return pairs
+    .filter((m) => m !== theirs || (m.a && m.b))
+    .map((m) => (m.mine ? { ...m, b, bName: choice.name, custom: true } : m));
+}
+
 /** Every starter on every roster in the league, de-duplicated. */
 export function leagueStarters(pairs) {
   const ids = new Set();

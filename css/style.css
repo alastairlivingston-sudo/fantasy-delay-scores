@@ -147,6 +147,12 @@ button.secondary { background: var(--card2); text-align: left; }
   flex-shrink: 0; font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums;
 }
 
+/* ---------- Custom opponent (weeks 16-17) ---------- */
+.custom-opponent {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-bottom: 8px; color: var(--muted); font-size: .85rem;
+}
+
 /* ---------- Scorecard ---------- */
 .tab { padding: 8px 16px; }
 .empty-state {

@@ -10,7 +10,9 @@ import { startRecorder } from './recorder.js';
 import { browseSeasonWeek, chooseDefaultWeek, weekOptions } from './weeks.js';
 import { quotaState, spendRefresh, resetsAt, WEEKLY_REFRESH_LIMIT } from './quota.js';
 import { isHighlightForGame } from './youtube.js';
-import { buildMatchups, leagueStarters } from './matchups.js';
+import {
+  applyCustomOpponent, buildMatchups, canPickOpponent, leagueStarters, opponentChoices,
+} from './matchups.js';
 
 const $ = (sel) => document.querySelector(sel);
 const el = (tag, cls, text) => {
@@ -180,6 +182,7 @@ async function loadWeek() {
     const myRoster = rosters.find((r) => r.owner_id === config.userId) || rosters[0];
     const mySide = matchups.find((m) => m.roster_id === myRoster.roster_id);
     const nameOf = (side) => {
+      if (!side) return undefined; // no opponent; the scorecard renders "—"
       const r = rosters.find((x) => x.roster_id === side?.roster_id);
       const u = users.find((x) => x.user_id === r?.owner_id);
       return u?.metadata?.team_name || u?.display_name || `Roster ${side?.roster_id}`;
@@ -198,7 +201,11 @@ async function loadWeek() {
 
     matchupIndex = 0;
     data = {
-      league, games, matchups: pairs, playerMeta, playerGames, projections,
+      league, games, playerMeta,
+      sleeperMatchups: pairs, // as Sleeper pairs them, before any custom opponent
+      matchups: applyCustomOpponent(
+        pairs, week, store.customOpponentFor(config, leagueId, week)),
+      playerGames, projections,
       remoteSnapshots: remote?.snapshots || [],
       highlights: highlights?.videos || {},
       highlightsCheckedAt: highlights?.checkedAt || null,
@@ -312,6 +319,7 @@ function render() {
   // an empty "Roster undefined · 0.00" card.
   const hasMatchup = Boolean(view?.a || view?.b);
   renderMatchupNav();
+  renderCustomOpponent(view);
   $('#no-matchup').hidden = hasMatchup;
   $('#scorecard').hidden = !hasMatchup;
   $('#winprob').hidden = !hasMatchup;
@@ -378,6 +386,42 @@ function goToMyMatchup() {
   const i = (data?.matchups || []).findIndex((m) => m.mine);
   if (i < 0 || i === matchupIndex) return;
   matchupIndex = i;
+  render();
+}
+
+// Weeks 16-17 only, and only when Sleeper gives you no opponent: pick one by
+// hand. Tapping a team locks it (it survives reloads); Change reopens the list.
+function renderCustomOpponent(view) {
+  const box = $('#custom-opponent');
+  box.hidden = !view?.mine || !canPickOpponent(data.sleeperMatchups, config.week);
+  if (box.hidden) return;
+  $('#custom-opponent-text').textContent = view.custom
+    ? '🔒 Opponent locked by you' : `No Sleeper matchup for Week ${config.week}`;
+  $('#btn-custom-opponent').textContent = view.custom ? 'Change' : 'Choose opponent';
+}
+
+function openOpponentSheet() {
+  const locked = data.matchups.find((m) => m.custom)?.b.roster_id ?? null;
+  const list = $('#opponent-sheet-list');
+  list.replaceChildren();
+  const add = (name, rosterId) => {
+    const b = el('button', rosterId === locked ? 'active' : null, name);
+    b.onclick = () => lockOpponent(rosterId);
+    list.append(b);
+  };
+  for (const c of opponentChoices(data.sleeperMatchups)) add(c.name, c.rosterId);
+  if (locked !== null) add('No opponent', null);
+  $('#opponent-sheet').hidden = false;
+}
+
+function closeOpponentSheet() { $('#opponent-sheet').hidden = true; }
+
+function lockOpponent(rosterId) {
+  store.setCustomOpponent(config, config.leagueId, config.week, rosterId);
+  data.matchups = applyCustomOpponent(data.sleeperMatchups, config.week, rosterId);
+  matchupIndex = 0;
+  closeOpponentSheet();
+  flashSaved(rosterId === null ? 'Opponent cleared' : 'Opponent locked');
   render();
 }
 
@@ -775,7 +819,7 @@ function renderNews(ctx) {
     return;
   }
 
-  const mine = new Set(myStarters);
+  const mine = new Set(view?.a?.starters || []);
   for (const ev of events.slice(0, 60)) {
     const item = el('div', 'news-item');
     const delta = el('div', `delta${ev.pointsDelta < 0 ? ' neg' : ''}`,
@@ -1063,6 +1107,10 @@ document.querySelectorAll('#league-sheet [data-league-close]').forEach((elm) => 
   elm.onclick = closeLeagueSheet;
 });
 
+$('#btn-custom-opponent').onclick = openOpponentSheet;
+document.querySelectorAll('#opponent-sheet [data-opponent-close]').forEach((elm) => {
+  elm.onclick = closeOpponentSheet;
+});
 $('#btn-matchup-prev').onclick = () => stepMatchup(-1);
 $('#btn-matchup-next').onclick = () => stepMatchup(1);
 $('#matchup-label').onclick = goToMyMatchup;
