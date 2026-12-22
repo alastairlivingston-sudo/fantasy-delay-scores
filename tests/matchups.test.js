@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildMatchups, leagueStarters } from '../js/matchups.js';
+import {
+  applyCustomOpponent, buildMatchups, canPickOpponent, leagueStarters, opponentChoices,
+} from '../js/matchups.js';
+import { customOpponentFor, setCustomOpponent } from '../js/state.js';
 
 const side = (roster_id, matchup_id, starters = []) => ({ roster_id, matchup_id, starters });
 const name = (s) => (s ? `Team ${s.roster_id}` : undefined);
@@ -73,4 +76,56 @@ test('leagueStarters collects every roster, de-duplicated', () => {
 test('leagueStarters tolerates a missing side and no input', () => {
   assert.deepEqual(leagueStarters([{ a: { starters: ['x'] }, b: undefined }]), ['x']);
   assert.deepEqual(leagueStarters(undefined), []);
+});
+
+const unpairedWeek = () => {
+  const rows = [side(1, null), side(2, null), side(3, 1), side(4, 1)];
+  return buildMatchups(rows, rows[0], name);
+};
+
+test('an opponent can be picked only in weeks 16-17 and only without a Sleeper matchup', () => {
+  const pairs = unpairedWeek();
+  assert.deepEqual([15, 16, 17, 18].map((w) => canPickOpponent(pairs, w)),
+    [false, true, true, false]);
+  const rows = [side(1, 1), side(2, 1)];
+  assert.equal(canPickOpponent(buildMatchups(rows, rows[0], name), 16), false);
+  assert.equal(canPickOpponent([], 16), false);
+  assert.equal(canPickOpponent(buildMatchups(rows, undefined, name), 16), false);
+});
+
+test('choices are every team but yours', () => {
+  assert.deepEqual(opponentChoices(unpairedWeek()).map((c) => c.rosterId), [2, 3, 4]);
+});
+
+test('a locked opponent fills your matchup and loses their solo entry', () => {
+  const pairs = applyCustomOpponent(unpairedWeek(), 16, 2);
+  assert.equal(pairs.length, 2);
+  assert.equal(pairs[0].custom, true);
+  assert.deepEqual([pairs[0].aName, pairs[0].bName], ['Team 1', 'Team 2']);
+});
+
+test('an opponent with their own Sleeper matchup keeps it', () => {
+  const pairs = applyCustomOpponent(unpairedWeek(), 16, 4);
+  assert.equal(pairs[0].b.roster_id, 4);
+  assert.ok(pairs.some((m) => m.id === 1 && m.a && m.b));
+});
+
+test('a lock never overrides a real matchup, and an unknown team is ignored', () => {
+  const rows = [side(1, 1), side(2, 1), side(3, 2), side(4, 2)];
+  const real = buildMatchups(rows, rows[0], name);
+  assert.equal(applyCustomOpponent(real, 16, 3), real);
+  const solo = unpairedWeek();
+  assert.equal(applyCustomOpponent(solo, 16, 99), solo);
+  assert.equal(applyCustomOpponent(solo, 16, null), solo);
+});
+
+test('week 17 inherits the week 16 lock until it has its own, including "nobody"', () => {
+  const config = {}; // a config stored before this feature has no customOpponents
+  assert.equal(customOpponentFor(config, 'L', 16), null);
+  setCustomOpponent(config, 'L', 16, 2);
+  assert.equal(customOpponentFor(config, 'L', 17), 2);
+  assert.equal(customOpponentFor(config, 'other', 16), null);
+  setCustomOpponent(config, 'L', 17, null);
+  assert.equal(customOpponentFor(config, 'L', 17), null);
+  assert.equal(customOpponentFor(config, 'L', 16), 2);
 });

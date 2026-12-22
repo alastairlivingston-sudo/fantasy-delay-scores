@@ -70,6 +70,27 @@ export function adoptLegacyWatched(config, season, week, leagueId) {
   return true;
 }
 
+/* --- locked custom opponents (weeks 16-17, see js/matchups.js) ---
+ * {"<leagueId>:<week>": rosterId | null}. Keyed by league id, which Sleeper
+ * issues afresh each season. Week 17 inherits week 16's pick, since the legs
+ * are normally against the same team; null means "explicitly nobody", so
+ * clearing week 17 doesn't fall back to the inherited one.
+ */
+
+export function customOpponentFor(config, leagueId, week) {
+  const picks = config.customOpponents || {};
+  const own = picks[`${leagueId}:${week}`];
+  if (own !== undefined) return own;
+  return week === 17 ? picks[`${leagueId}:16`] ?? null : null;
+}
+
+export function setCustomOpponent(config, leagueId, week, rosterId) {
+  config.customOpponents = {
+    ...(config.customOpponents || {}), [`${leagueId}:${week}`]: rosterId,
+  };
+  saveConfig(config);
+}
+
 /* --- manual-refresh allowance (see js/quota.js for the week maths) --- */
 
 const REFRESH_KEY = 'sss:refresh-quota';

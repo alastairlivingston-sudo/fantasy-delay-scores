@@ -140,6 +140,11 @@ See BUILD_PLAN.md for architecture and phases.
    on the league. It used to be a native `<select>` buried in the drawer: tap
    ☰, find the row, spin the wheel, confirm, close. Don't put a league (or any
    other everyday switch) behind a `<select>` on mobile.
+13. Weeks 16-17 let the viewer lock a custom opponent (loser-bracket
+   best-of-threes run on after Sleeper stops pairing teams: its rows still carry
+   starters and points, with `matchup_id: null`). `applyCustomOpponent` runs on
+   `buildMatchups` output and is a no-op if Sleeper has a real matchup for you.
+   The lock is per league+week in localStorage; week 17 inherits week 16's.
 
 ## Owner context
 Sleeper username `AlastairL` (user_id 735249111976112128). 2025 leagues:

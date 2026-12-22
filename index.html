@@ -83,6 +83,10 @@
           <button id="btn-matchup-next" class="ghost" aria-label="Next matchup">›</button>
         </div>
         <div id="no-matchup" class="empty-state" hidden></div>
+        <div id="custom-opponent" class="custom-opponent" hidden>
+          <span id="custom-opponent-text"></span>
+          <button id="btn-custom-opponent" class="check-now" aria-haspopup="dialog"></button>
+        </div>
         <div id="scorecard" class="scorecard"></div>
         <div id="winprob" class="winprob"></div>
         <div id="starters" class="starters"></div>
@@ -158,6 +162,19 @@
         </div>
         <div id="league-sheet-list" class="league-list"></div>
         <p class="drawer-hint">Your week and spoiler mode carry over.</p>
+      </aside>
+    </div>
+
+    <!-- Custom opponent picker (weeks 16-17, only without a Sleeper matchup) -->
+    <div id="opponent-sheet" class="drawer" hidden>
+      <div class="drawer-scrim" data-opponent-close></div>
+      <aside class="sheet-panel">
+        <div class="drawer-head">
+          <h2>Lock your opponent</h2>
+          <button class="ghost" data-opponent-close aria-label="Close">✕</button>
+        </div>
+        <p class="drawer-hint">Saved on this device. A Week 16 pick carries into Week 17, and a real Sleeper matchup always takes over.</p>
+        <div id="opponent-sheet-list" class="league-list"></div>
       </aside>
     </div>
 
