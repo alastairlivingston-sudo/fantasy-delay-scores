@@ -7,7 +7,9 @@ import { mergeSnapshots } from './snapshots.js';
 import { scoreProjection, winProbability } from './project.js';
 import { buildFeed } from './newsflash.js';
 import { startRecorder } from './recorder.js';
-import { browseSeasonWeek, chooseDefaultWeek, weekOptions } from './weeks.js';
+import {
+  browseSeasonWeek, chooseDefaultWeek, followWeek, weekForSeason, weekOptions,
+} from './weeks.js';
 import { quotaState, spendRefresh, resetsAt, WEEKLY_REFRESH_LIMIT } from './quota.js';
 import { isHighlightForGame } from './youtube.js';
 import {
@@ -35,15 +37,6 @@ let nflState = null; // Sleeper's /state/nfl, cached so a league switch can re-d
 
 function showLoading(on) { $('#loading').hidden = !on; }
 function fail(msg) { const e = $('#setup-error'); e.textContent = msg; e.hidden = false; }
-
-// A league not yet underway (drafting/pre-draft) has no current week; a
-// completed prior season is browsed at its final week.
-function weekForSeason(nfl, leagueSeason) {
-  if (leagueSeason === Number(nfl.season) && nfl.season_type === 'regular') {
-    return Math.max(1, nfl.week);
-  }
-  return leagueSeason === Number(nfl.previous_season) ? 17 : 1;
-}
 
 // Every league on the account, newest season first, in the compact shape the
 // drawer's dropdown and the setup list both render from (and that gets cached
@@ -154,6 +147,18 @@ function showModeChoice() {
 }
 
 /* ---------------- data loading ---------------- */
+
+// Bring the saved week up to date (see followWeek). True if it moved. A failed
+// lookup keeps the saved week rather than blocking the load.
+async function followCurrentWeek() {
+  const nfl = await api.getNflState().catch(() => null);
+  if (!nfl) { config.week ||= 1; return false; }
+  nflState = nfl;
+  const before = config.week;
+  Object.assign(config, followWeek(config, nfl));
+  store.saveConfig(config);
+  return config.week !== before;
+}
 
 async function loadWeek() {
   showLoading(true);
@@ -318,6 +323,7 @@ function render() {
   // or a pre-draft league) has no roster to show — say so instead of rendering
   // an empty "Roster undefined · 0.00" card.
   const hasMatchup = Boolean(view?.a || view?.b);
+  renderWeekBar();
   renderMatchupNav();
   renderCustomOpponent(view);
   $('#no-matchup').hidden = hasMatchup;
@@ -476,6 +482,22 @@ function renderWeekSelect() {
     for (let w = 1; w <= 18; w++) sel.append(new Option(`Week ${w}`, w));
   }
   sel.value = String(config.week);
+}
+
+// The week is otherwise only visible in the menu, so say when it isn't the
+// current one, with one tap to get there.
+function renderWeekBar() {
+  const current = nflState ? weekForSeason(nflState, config.season) : config.week;
+  $('#week-bar').hidden = config.week === current;
+  $('#week-bar-text').textContent = `Viewing Week ${config.week}`;
+  $('#btn-current-week').textContent = `Go to Week ${current}`;
+  $('#btn-current-week').onclick = () => goToWeek(current);
+}
+
+function goToWeek(week) {
+  config.week = week;
+  store.saveConfig(config);
+  loadWeek();
 }
 
 function renderModeSwitch() {
@@ -1039,6 +1061,8 @@ async function refreshOnResume() {
     return;
   }
   if (data && !$('#view-main').hidden) {
+    // A home-screen app can sit in the background for weeks without reloading.
+    if (await followCurrentWeek()) { await loadWeek(); return; }
     await refreshServerData();
     render();
     autoCheckIfStale();
@@ -1094,7 +1118,6 @@ $('#hl-week-select').onchange = (e) => { closeHlDrawer(); loadHighlightsWeek(Num
 $('#btn-set-default').onclick = () => {
   config.defaultLeagueId = config.leagueId;
   config.defaultSeason = config.season;
-  config.defaultWeek = config.week;
   config.defaultMode = config.mode;
   config.defaultDelayMinutes = config.delayMinutes;
   store.saveConfig(config);
@@ -1114,7 +1137,7 @@ document.querySelectorAll('#opponent-sheet [data-opponent-close]').forEach((elm)
 $('#btn-matchup-prev').onclick = () => stepMatchup(-1);
 $('#btn-matchup-next').onclick = () => stepMatchup(1);
 $('#matchup-label').onclick = goToMyMatchup;
-$('#week-select').onchange = (e) => { config.week = Number(e.target.value); store.saveConfig(config); loadWeek(); };
+$('#week-select').onchange = (e) => goToWeek(Number(e.target.value));
 $('#delay-select').onchange = (e) => { config.delayMinutes = Number(e.target.value); store.saveConfig(config); render(); };
 document.querySelectorAll('.mode-switch button').forEach((b) => {
   b.onclick = () => { config.mode = b.dataset.mode; store.saveConfig(config); render(); };
@@ -1129,12 +1152,14 @@ $('#mode-delay-select').onchange = (e) => { config.delayMinutes = Number(e.targe
 $('#btn-mode-confirm').onclick = () => {
   config.modeConfirmed = true;
   store.saveConfig(config);
-  if (data) render(); else loadWeek();
+  enterMain();
 };
 
-function enterMain() {
+async function enterMain() {
   $('#view-setup').hidden = true;
   if (!config.modeConfirmed) { showModeChoice(); return; }
+  showLoading(true);
+  await followCurrentWeek();
   loadWeek();
 }
 
@@ -1144,8 +1169,10 @@ function bootApp() {
   $('#view-highlights').hidden = true;
   if (config.userId && config.defaultLeagueId && config.defaultSeason) {
     config.leagueId = config.defaultLeagueId;
+    // A default is a league + mode, never a week: a saved week only means
+    // anything within its own season, and followCurrentWeek keeps it current.
+    if (config.season !== config.defaultSeason) config.week = null;
     config.season = config.defaultSeason;
-    config.week = config.defaultWeek || config.week || 1;
     config.mode = config.defaultMode || config.mode;
     if (config.defaultDelayMinutes) config.delayMinutes = config.defaultDelayMinutes;
     config.modeConfirmed = true;
