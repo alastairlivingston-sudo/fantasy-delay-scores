@@ -145,6 +145,10 @@ See BUILD_PLAN.md for architecture and phases.
    starters and points, with `matchup_id: null`). `applyCustomOpponent` runs on
    `buildMatchups` output and is a no-op if Sleeper has a real matchup for you.
    The lock is per league+week in localStorage; week 17 inherits week 16's.
+14. A saved week expires. `followWeek` (js/weeks.js) keeps your chosen week only
+   while the NFL week it was chosen in (`weekAsOf`) is still current, checked at
+   launch and on resume. Without it, users stayed on whatever week they last
+   opened, for months. "Make this my default" stores no week for that reason.
 
 ## Owner context
 Sleeper username `AlastairL` (user_id 735249111976112128). 2025 leagues:

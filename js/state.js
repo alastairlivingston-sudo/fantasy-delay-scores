@@ -17,9 +17,9 @@ function write(key, value) {
 export function loadConfig() {
   const config = read(CONFIG_KEY, {
     username: 'AlastairL', userId: null, leagueId: null,
-    season: null, week: null,
+    season: null, week: null, weekAsOf: null,
     mode: 'watched', delayMinutes: 2, modeConfirmed: false,
-    defaultLeagueId: null, defaultSeason: null, defaultWeek: null,
+    defaultLeagueId: null, defaultSeason: null,
     defaultMode: null, defaultDelayMinutes: null,
     // [{id, name, season, teams}] — the account's leagues, cached so the menu's
     // league dropdown is populated before any network call comes back.

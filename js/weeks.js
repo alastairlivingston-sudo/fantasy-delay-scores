@@ -1,5 +1,5 @@
-// Pure week-selection helpers for the standalone highlights view (no league,
-// no matchup). Environment-free (no window/document/fetch) so `node --test`
+// Pure week-selection helpers for the league app and the standalone highlights
+// view. Environment-free (no window/document/fetch) so `node --test`
 // covers them, per the project's hard rules.
 
 // Season + newest browsable week from Sleeper's nfl_state, with no league to
@@ -12,6 +12,29 @@ export function browseSeasonWeek(nfl) {
     return { season: Number(nfl.season), week: clampWeek(nfl.week) };
   }
   return { season: Number(nfl.previous_season), week: 18 };
+}
+
+// The week a league of the given season opens on. Fantasy ends in week 17, so
+// that's where a finished season is browsed — including the current one once the
+// NFL playoffs start (Sleeper restarts its week count at 1 for those).
+export function weekForSeason(nfl, leagueSeason) {
+  if (leagueSeason === Number(nfl.season)) {
+    if (nfl.season_type === 'regular') return clampWeek(nfl.week);
+    return nfl.season_type === 'post' ? 17 : 1;
+  }
+  return leagueSeason === Number(nfl.previous_season) ? 17 : 1;
+}
+
+// Move a saved week on when the NFL has moved on. `weekAsOf` records which NFL
+// week the saved choice was made in: while it matches, whatever week you chose
+// sticks (reloads included); once it doesn't — or was never recorded — the
+// choice is out of date and the current week wins.
+export function followWeek({ season, week, weekAsOf }, nfl) {
+  const asOf = `${nfl.season}:${nfl.season_type}:${nfl.week}`;
+  return {
+    week: week && weekAsOf === asOf ? week : weekForSeason(nfl, season),
+    weekAsOf: asOf,
+  };
 }
 
 // Default week to show: the current week if any of its games have finished,

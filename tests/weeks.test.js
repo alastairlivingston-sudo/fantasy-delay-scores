@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { browseSeasonWeek, chooseDefaultWeek, weekOptions } from '../js/weeks.js';
+import {
+  browseSeasonWeek, chooseDefaultWeek, followWeek, weekForSeason, weekOptions,
+} from '../js/weeks.js';
 
 test('browseSeasonWeek uses the live season + week when in season', () => {
   assert.deepEqual(
@@ -39,4 +41,25 @@ test('weekOptions lists 1..currentWeek, clamped to the season', () => {
   assert.deepEqual(weekOptions(1), [1]);
   assert.deepEqual(weekOptions(25), Array.from({ length: 18 }, (_, i) => i + 1));
   assert.deepEqual(weekOptions(0), [1]);
+});
+
+const nfl = (week, season_type = 'regular') =>
+  ({ season: '2026', previous_season: '2025', season_type, week });
+
+test('weekForSeason: live week, then week 17 once the season is over', () => {
+  assert.equal(weekForSeason(nfl(16), 2026), 16);
+  assert.equal(weekForSeason(nfl(1, 'post'), 2026), 17, 'NFL playoffs restart the count');
+  assert.equal(weekForSeason(nfl(1, 'pre'), 2026), 1);
+  assert.equal(weekForSeason(nfl(1, 'off'), 2025), 17);
+});
+
+test('followWeek moves a week saved before weekAsOf existed', () => {
+  assert.equal(followWeek({ season: 2026, week: 3 }, nfl(16)).week, 16);
+});
+
+test('followWeek keeps a chosen week until the NFL week changes', () => {
+  const { weekAsOf } = followWeek({ season: 2026, week: null }, nfl(16));
+  const chosen = { season: 2026, week: 15, weekAsOf };
+  assert.equal(followWeek(chosen, nfl(16)).week, 15);
+  assert.equal(followWeek(chosen, nfl(17)).week, 17);
 });

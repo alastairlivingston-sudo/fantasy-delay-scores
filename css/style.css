@@ -153,6 +153,9 @@ button.secondary { background: var(--card2); text-align: left; }
   margin-bottom: 8px; color: var(--muted); font-size: .85rem;
 }
 
+/* Sits outside the tabs, so it carries their side padding itself. */
+.week-bar { margin: 8px 16px 0; }
+
 /* ---------- Scorecard ---------- */
 .tab { padding: 8px 16px; }
 .empty-state {
