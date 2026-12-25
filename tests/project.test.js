@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scoreProjection, expectedSide, winProbability, normCdf } from '../js/project.js';
+import { projectedFinal, scoreProjection, expectedSide, winProbability, normCdf } from '../js/project.js';
 
 test('scoreProjection dot-products stats with league scoring', () => {
   const pts = scoreProjection(
@@ -49,4 +49,20 @@ test('winProbability: leader is favoured, more so as games finish', () => {
     [{ pid: 'b', visible: true, points: 5, progress: 0.9 }],
     projections).winProb;
   assert.ok(early > 0.5 && late > early, `${early} ${late}`);
+});
+
+test('projectedFinal: projection, then live blend, then actual', () => {
+  const at = (o) => projectedFinal({ pid: 'a', visible: true, points: 0, progress: 0, ...o }, { a: 12 });
+  assert.equal(at({}), 12);
+  assert.equal(at({ points: 10, progress: 0.5 }), 16);
+  assert.equal(at({ points: 4.3, progress: 1 }), 4.3);
+  assert.equal(at({ visible: false }), 12);
+  assert.equal(projectedFinal({ pid: 'x', visible: true, points: 0, progress: 0 }, {}), 0);
+});
+
+test('displayed projections add up exactly to the projected total', () => {
+  const projections = { a: 10.01, b: 7.77, c: 3.33 };
+  const players = ['a', 'b', 'c'].map((pid) => ({ pid, visible: true, points: 1.1, progress: 1 / 3 }));
+  const shown = players.reduce((n, p) => n + Number(projectedFinal(p, projections).toFixed(2)), 0);
+  assert.equal(expectedSide(players, projections).expected.toFixed(2), shown.toFixed(2));
 });
