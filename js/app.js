@@ -4,7 +4,7 @@ import * as api from './api.js';
 import * as store from './state.js';
 import { gateMatchup, visibleSnapshots } from './gate.js';
 import { mergeSnapshots } from './snapshots.js';
-import { scoreProjection, winProbability } from './project.js';
+import { projectedFinal, scoreProjection, winProbability } from './project.js';
 import { buildFeed } from './newsflash.js';
 import { startRecorder } from './recorder.js';
 import {
@@ -160,6 +160,49 @@ async function followCurrentWeek() {
   return config.week !== before;
 }
 
+function scoreStarters(pids, playerMeta, league) {
+  return Object.fromEntries(pids.map((pid) =>
+    [pid, scoreProjection(playerMeta[pid]?.stats, league.scoring_settings)]));
+}
+
+// Move points, lineups and game clocks on TOGETHER. A live projection is
+// actual + unplayed share, so a fresh clock beside stale points would shrink
+// it for no reason. Still raw data: gate.js decides what of it is shown.
+function applyLive(rows, games) {
+  if (!rows?.length || !games?.length) return;
+  for (const m of data.sleeperMatchups) {
+    for (const side of [m.a, m.b]) {
+      const row = side && rows.find((r) => r.roster_id === side.roster_id);
+      // In place: a locked custom opponent shares this same side object.
+      if (row) Object.assign(side, { starters: row.starters, players_points: row.players_points });
+    }
+  }
+  data.games = [...games].sort((a, b) => new Date(a.date) - new Date(b.date));
+  remapStarters();
+}
+
+function remapStarters() {
+  const pids = leagueStarters(data.sleeperMatchups);
+  data.playerGames = api.mapPlayersToGames(pids, data.playerMeta, data.games);
+  data.projections = scoreStarters(pids, data.playerMeta, data.league);
+}
+
+// Pre-game projections move with injury news. Once a game kicks off its
+// players keep the projection they had: a later change could hint at what
+// happened in a game you haven't watched.
+const PROJECTIONS_MAX_AGE_MS = 15 * 60_000; // ~2 MB of JSON, so not every tick
+
+function applyProjections(fresh) {
+  const started = new Set(data.games.filter((g) => g.state !== 'pre')
+    .flatMap((g) => [g.away, g.home]));
+  for (const [pid, meta] of Object.entries(fresh)) {
+    const old = data.playerMeta[pid];
+    if (!old || !started.has(old.team)) data.playerMeta[pid] = meta;
+  }
+  data.projectionsAt = Date.now();
+  remapStarters();
+}
+
 async function loadWeek() {
   showLoading(true);
   try {
@@ -199,10 +242,6 @@ async function loadWeek() {
     const pairs = buildMatchups(matchups, mySide, nameOf);
     const allStarters = leagueStarters(pairs);
     const playerGames = api.mapPlayersToGames(allStarters, playerMeta, games);
-    const projections = {};
-    for (const pid of allStarters) {
-      projections[pid] = scoreProjection(playerMeta[pid]?.stats, league.scoring_settings);
-    }
 
     matchupIndex = 0;
     data = {
@@ -210,7 +249,9 @@ async function loadWeek() {
       sleeperMatchups: pairs, // as Sleeper pairs them, before any custom opponent
       matchups: applyCustomOpponent(
         pairs, week, store.customOpponentFor(config, leagueId, week)),
-      playerGames, projections,
+      playerGames,
+      projections: scoreStarters(allStarters, playerMeta, league),
+      projectionsAt: Date.now(),
       remoteSnapshots: remote?.snapshots || [],
       highlights: highlights?.videos || {},
       highlightsCheckedAt: highlights?.checkedAt || null,
@@ -225,7 +266,8 @@ async function loadWeek() {
     let ticks = 0;
     stopRecorder = startRecorder({
       leagueId, season, week,
-      onSnapshot: async () => {
+      onSnapshot: async ({ matchups: rows, games: latest }) => {
+        applyLive(rows, latest);
         // Every 5th local tick (~5 min), also pull what the server has moved
         // on: recorded snapshots, game states, newly-resolved highlights.
         if (++ticks % 5 === 0) await refreshServerData();
@@ -253,10 +295,13 @@ function refreshServerData() {
   if (!data || refreshing) return refreshing || Promise.resolve();
   const { leagueId, season, week } = config;
   refreshing = (async () => {
-    const [remote, highlights, games] = await Promise.all([
+    const projectionsDue = Date.now() - data.projectionsAt > PROJECTIONS_MAX_AGE_MS;
+    const [remote, highlights, games, rows, projections] = await Promise.all([
       api.getRemoteSnapshots(leagueId, season, week),
       api.getRemoteHighlights(season, week),
       api.getScoreboard(season, week).catch(() => null), // transient; keep the old list
+      api.getMatchups(leagueId, week).catch(() => null),
+      projectionsDue ? api.getProjections(season, week).catch(() => null) : null,
     ]);
     // A league or week switch may have landed while these were in flight.
     if (config.leagueId !== leagueId || config.season !== season || config.week !== week) return;
@@ -265,11 +310,8 @@ function refreshServerData() {
       data.highlights = highlights.videos || {};
       data.highlightsCheckedAt = highlights.checkedAt || null;
     }
-    if (games?.length) {
-      data.games = [...games].sort((a, b) => new Date(a.date) - new Date(b.date));
-      data.playerGames = api.mapPlayersToGames(
-        leagueStarters(data.matchups), data.playerMeta, data.games);
-    }
+    applyLive(rows, games);
+    if (projections) applyProjections(projections);
   })().catch(() => { /* transient network; the next tick retries */ })
     .finally(() => { refreshing = null; });
   return refreshing;
@@ -544,13 +586,14 @@ function renderScorecard(gated, view) {
 
   const card = $('#scorecard');
   card.replaceChildren();
-  const side = (name, total) => {
+  const side = (name, total, projected) => {
     const d = el('div', 'team');
     // A bye week (or a league with no opponent assigned yet) has no second team.
-    d.append(el('div', 'team-name', name || '—'), el('div', 'team-pts', total.toFixed(2)));
+    d.append(el('div', 'team-name', name || '—'), el('div', 'team-pts', total.toFixed(2)),
+      el('div', 'team-proj', `proj ${projected.toFixed(2)}`));
     return d;
   };
-  card.append(side(view?.aName, gated.me.total), el('div', 'vs', 'vs'), side(view?.bName, gated.opp.total));
+  card.append(side(view?.aName, gated.me.total, myExpected), el('div', 'vs', 'vs'), side(view?.bName, gated.opp.total, oppExpected));
 
   const wp = $('#winprob');
   wp.replaceChildren();
@@ -565,7 +608,6 @@ function renderScorecard(gated, view) {
   label.append(
     el('span', 'wp-chance', view?.mine === false
       ? `${view.aName} ${chance}` : `Win chance ${chance}`),
-    el('span', null, `proj ${myExpected.toFixed(1)} – ${oppExpected.toFixed(1)}`),
   );
   wp.append(bar, label);
 }
@@ -597,20 +639,38 @@ function playerCell(p, meta, right) {
 // kicked off reads "—" instead. Once the game is live, 0.0 is a real 0.0.
 // (In delay mode "pre" is the state as of your delayed snapshot, so this stays
 // spoiler-safe: it can only ever under-report how far along a player is.)
+// ESPN can lag Sleeper at kickoff, so a "pre" player who already has points is
+// shown them: they're in the total, and the rows have to add up to it.
+const yetToPlay = (p) => p.state === 'pre' && p.points === 0;
+
 function pointsText(p) {
   if (!p) return '';
   if (!p.visible) return '••';
-  return p.state === 'pre' ? '—' : p.points.toFixed(1);
+  return yetToPlay(p) ? '—' : p.points.toFixed(2);
 }
 
 function pointsClass(p) {
   if (!p?.visible) return 'hidden-pts';
-  return p.state === 'pre' ? 'to-play' : 'mine';
+  return yetToPlay(p) ? 'to-play' : 'mine';
+}
+
+// Actual on top, projection small and grey beneath it, as Sleeper does. The
+// projection is the latest one: it moves while the player is live. Once final
+// the pre-game number is struck through, because the total now counts the
+// actual instead.
+function pointsCell(p) {
+  const d = el('div', 'score');
+  d.append(el('span', pointsClass(p), pointsText(p)));
+  if (!p || p.pid === '0') return d;
+  const done = p.state === 'post';
+  const proj = done ? data.projections[p.pid] ?? 0 : projectedFinal(p, data.projections);
+  d.append(el(done ? 's' : 'span', 'proj', proj.toFixed(2)));
+  return d;
 }
 
 function renderStarters(gated) {
   const wrap = $('#starters');
-  wrap.replaceChildren();
+  wrap.replaceChildren(el('p', 'hint', 'Large = actual points · small grey = projected'));
   const n = Math.max(gated.me.players.length, gated.opp.players.length);
   for (let i = 0; i < n; i++) {
     const mine = gated.me.players[i];
@@ -618,9 +678,7 @@ function renderStarters(gated) {
     const row = el('div', 'row');
     row.append(playerCell(mine, data.playerMeta[mine?.pid], false));
     const pts = el('div', 'pts');
-    pts.append(el('span', pointsClass(mine), pointsText(mine)),
-      el('span', 'hidden-pts', ' · '),
-      el('span', pointsClass(theirs), pointsText(theirs)));
+    pts.append(pointsCell(mine), pointsCell(theirs));
     const slot = el('div', 'slot', data.slots[i] || 'FLX');
     row.prepend(slot);
     row.append(pts, playerCell(theirs, data.playerMeta[theirs?.pid], true));

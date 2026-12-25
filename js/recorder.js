@@ -34,7 +34,8 @@ export function startRecorder({ leagueId, season, week, onSnapshot }) {
       for (const g of games) gameStates[g.gameKey] = { state: g.state, progress: g.progress };
       const snap = { t: Date.now(), players_points, gameStates, player_stats };
       appendSnapshot(leagueId, week, snap);
-      onSnapshot?.(snap);
+      // Stopped mid-fetch means the league or week changed: this is old news.
+      if (!stopped) await onSnapshot?.({ matchups, games });
     } catch (err) {
       console.warn('recorder tick failed', err); // transient; next tick retries
     }

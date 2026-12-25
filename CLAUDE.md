@@ -149,6 +149,12 @@ See BUILD_PLAN.md for architecture and phases.
    while the NFL week it was chosen in (`weekAsOf`) is still current, checked at
    launch and on resume. Without it, users stayed on whatever week they last
    opened, for months. "Make this my default" stores no week for that reason.
+15. A projection must never pass for a score: actual on top, projection small and
+   grey beneath, in every mode. `projectedFinal` (js/project.js) is the only
+   source for both the rows and the projected total, rounded per player so they
+   add up. Finished players show the pre-game number struck through; the total
+   counts their actual. Points and game clocks must be refreshed together
+   (`applyLive`), and a player's projection freezes at kickoff.
 
 ## Owner context
 Sleeper username `AlastairL` (user_id 735249111976112128). 2025 leagues:

@@ -170,19 +170,19 @@ button.secondary { background: var(--card2); text-align: left; }
 .scorecard .team { min-width: 0; }
 .scorecard .team-name { font-size: .85rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scorecard .team-pts { font-size: 2rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.scorecard .team-proj { font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .scorecard .vs { color: var(--muted); font-size: .8rem; }
 
 .winprob { margin: 12px 0 4px; }
 .winprob .bar { height: 10px; border-radius: 5px; background: var(--bad); overflow: hidden; }
 .winprob .bar > div { height: 100%; background: var(--good); border-radius: 5px 0 0 5px; }
 .winprob .label { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-size: .8rem; margin-top: 6px; }
-/* Another team's name can be long; the projection on the right must survive. */
 .winprob .wp-chance { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- Starters ---------- */
 .starters { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
 .row {
-  display: grid; grid-template-columns: 36px 1fr 5.5rem 1fr; gap: 8px;
+  display: grid; grid-template-columns: 36px 1fr 6.25rem 1fr; gap: 8px;
   background: var(--card); border-radius: 10px; padding: 10px 12px; align-items: center;
 }
 .row .slot { color: var(--muted); font-size: .7rem; font-weight: 700; text-align: center; }
@@ -190,7 +190,12 @@ button.secondary { background: var(--card2); text-align: left; }
 .row .p .n { font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .p .g { font-size: .7rem; color: var(--muted); }
 .row .p.right { text-align: right; }
-.row .pts { font-variant-numeric: tabular-nums; font-weight: 700; text-align: center; font-size: .9rem; }
+.row .pts { font-variant-numeric: tabular-nums; font-weight: 700; font-size: .95rem;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.row .score { display: flex; flex-direction: column; text-align: right; }
+.row .score + .score { text-align: left; }
+/* Must never pass for a real score: smaller, lighter, grey, always underneath. */
+.row .proj { color: var(--muted); font-size: .72rem; font-weight: 400; margin-top: 2px; }
 .row .pts .mine { color: var(--text); }
 .row .pts .hidden-pts, .g.hidden-pts { color: var(--muted); }
 /* Yet to play: a dash rather than a 0.0, so a roster scan separates "hasn't

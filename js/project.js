@@ -19,6 +19,20 @@ export function scoreProjection(projStats, scoringSettings) {
   return Math.round(pts * 100) / 100;
 }
 
+const round2 = (n) => Math.round(n * 100) / 100;
+
+/**
+ * One gated player's latest projected final score: the full projection before
+ * kickoff (or while hidden), actual + the unplayed share of the projection
+ * while live, and simply the actual once final. Rounded to what's displayed,
+ * so the rows on screen always add up to the projected total.
+ */
+export function projectedFinal(p, projections) {
+  const proj = projections?.[p.pid] ?? 0;
+  if (!p.visible) return round2(proj);
+  return round2(p.points + Math.max(0, 1 - p.progress) * proj);
+}
+
 /**
  * Expected final score for one gated side.
  * players: gate.js output ({points, visible, progress, pid}).
@@ -35,10 +49,10 @@ export function expectedSide(players, projections) {
     const proj = projections?.[p.pid] ?? 0;
     const progress = p.visible ? p.progress : 0;
     const remaining = Math.max(0, 1 - progress) * proj;
-    expected += (p.visible ? p.points : 0) + remaining;
+    expected += projectedFinal(p, projections);
     variance += (SIGMA_FRAC * remaining) ** 2;
   }
-  return { expected: Math.round(expected * 100) / 100, variance };
+  return { expected: round2(expected), variance };
 }
 
 // Standard normal CDF (Abramowitz–Stegun erf approximation).
