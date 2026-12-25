@@ -50,9 +50,13 @@ on:
     - cron: '22 * * 1,9-12 *'
     - cron: '37 * * 1,9-12 *'
     - cron: '52 * * 1,9-12 *'
+    # Off-season keepalive, twice a week (see the last step). The resolver
+    # itself no-ops then, but the push still counts as repository activity.
+    - cron: '17 5 * 2-8 1,4'
 
 permissions:
   contents: write
+  actions: write # the off-season keepalive re-enables the scheduled workflows
 
 concurrency:
   group: snapshots
@@ -62,11 +66,11 @@ jobs:
   resolve:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
 
       # The push below replaces the whole `snapshots` branch with this runner's
       # working tree, so a fetch that half-fails would silently destroy the
@@ -119,3 +123,30 @@ jobs:
           git push -q --force \
             "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" \
             snapshots
+
+      # Two things switch themselves off over a quiet summer, and either would
+      # silently cost the start of the next season:
+      #   - GitHub disables scheduled workflows in a public repo after 60 days
+      #     without activity (February to September is 200+);
+      #   - YouTube may withdraw API access after 90 days without use.
+      # Anything switched off by hand (state disabled_manually) stays off.
+      - name: Off-season keepalive
+        if: always() && github.event.schedule == '17 5 * 2-8 1,4'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: |
+          API="repos/${{ github.repository }}/actions/workflows"
+          for wf in highlights.yml record-live.yml record.yml; do
+            STATE=$(gh api "$API/$wf" --jq .state)
+            echo "$wf: $STATE"
+            if [ "$STATE" != "disabled_manually" ]; then
+              gh api -X PUT "$API/$wf/enable"
+            fi
+          done
+          if [ -n "$YOUTUBE_API_KEY" ]; then
+            # One unit of the 10,000-a-day quota. Fails the run if the key has died.
+            curl -sS -o /dev/null --fail \
+              "https://www.googleapis.com/youtube/v3/videos?part=id&id=dQw4w9WgXcQ&key=$YOUTUBE_API_KEY"
+            echo "YouTube key OK"
+          fi

@@ -44,11 +44,11 @@ jobs:
     timeout-minutes: 350 # ~5h50m; record-live.js self-limits each leg to ~5h20m,
                          # counted from process start so a pre-window wait is included
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Run live recorder
         env:

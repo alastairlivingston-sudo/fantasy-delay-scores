@@ -30,6 +30,7 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { getNflState, getScoreboard } from '../js/api.js';
+import { regularWeek } from '../js/weeks.js';
 import {
   highlightQuery, isFullHighlightVideo, shouldSearchAgain,
   highlightMismatch, publishWindow, pruneHighlights,
@@ -52,7 +53,7 @@ if (!key) { console.log('YOUTUBE_API_KEY not set; skipping (no highlights will r
 
 const state = await getNflState();
 const season = Number(process.env.FORCE_SEASON || state.season);
-let week = Number(process.env.FORCE_WEEK || state.week);
+let week = Number(process.env.FORCE_WEEK || regularWeek(state));
 if (!process.env.FORCE_WEEK && state.season_type !== 'regular' && state.season_type !== 'post') {
   console.log('off-season; skipping');
   process.exit(0);

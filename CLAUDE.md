@@ -101,6 +101,13 @@ See BUILD_PLAN.md for architecture and phases.
     never even returned. `pruneHighlights` re-checks stored links on every
     resolver run, and the app re-checks at render, so a bad link stops being
     shown without waiting for the file to be rewritten.
+13. Season rollover. Sleeper gives each league a NEW id every season
+    (`previous_league_id` links back), so `followSeason` (js/app.js) moves the
+    open league and the saved default across once `season_type` is `regular`.
+    In the NFL playoffs Sleeper's `week` restarts at 1: use `regularWeek`
+    (js/weeks.js), never raw `state.week`. Over the summer GitHub disables crons
+    after 60 idle days and YouTube may disable a key after 90, so highlights.yml
+    has a twice-weekly Feb-Aug keepalive. Don't remove it as pointless.
 
 ## Hard rules
 1. Rendering must only read gated data from `js/gate.js`. In watched/delay

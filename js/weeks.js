@@ -2,6 +2,13 @@
 // view. Environment-free (no window/document/fetch) so `node --test`
 // covers them, per the project's hard rules.
 
+// The newest regular-season week. Once the NFL playoffs start Sleeper restarts
+// its count at 1, so reading `nfl.week` then means week 1 of September: week
+// 18's highlights would never be looked for, having mostly landed after the flip.
+export function regularWeek(nfl) {
+  return nfl.season_type === 'post' ? 18 : clampWeek(nfl.week);
+}
+
 // Season + newest browsable week from Sleeper's nfl_state, with no league to
 // anchor to. In-season: the live season and its current week. Off/pre-season:
 // browse the previous season's final regular-season week, so highlights stay
@@ -9,7 +16,7 @@
 export function browseSeasonWeek(nfl) {
   const inSeason = nfl.season_type === 'regular' || nfl.season_type === 'post';
   if (inSeason) {
-    return { season: Number(nfl.season), week: clampWeek(nfl.week) };
+    return { season: Number(nfl.season), week: regularWeek(nfl) };
   }
   return { season: Number(nfl.previous_season), week: 18 };
 }
@@ -23,6 +30,18 @@ export function weekForSeason(nfl, leagueSeason) {
     return nfl.season_type === 'post' ? 17 : 1;
   }
   return leagueSeason === Number(nfl.previous_season) ? 17 : 1;
+}
+
+// Sleeper issues a league a new id every season, so a saved league (or default)
+// would otherwise keep opening last year's forever. Returns the same league in
+// the new season: the one that names it as its predecessor, else the only one
+// with the same name, else null (not renewed; stay put rather than guess).
+export function successorLeague(leagues, old) {
+  const newer = (leagues || []).filter((l) => l.season > old.season);
+  const renewed = newer.find((l) => l.previousId && l.previousId === old.id);
+  if (renewed) return renewed;
+  const named = newer.filter((l) => old.name && l.name === old.name);
+  return named.length === 1 ? named[0] : null;
 }
 
 // Move a saved week on when the NFL has moved on. `weekAsOf` records which NFL
