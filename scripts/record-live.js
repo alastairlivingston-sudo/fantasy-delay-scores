@@ -25,6 +25,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { getNflState, getUser, getLeagues, getMatchups, getScoreboard, getStats } from '../js/api.js';
 import { shouldAppend, isRollover } from '../js/snapshots.js';
+import { regularWeek } from '../js/weeks.js';
 import { pickStats } from '../js/newsflash.js';
 import { shouldRecord, nextWindowStart, recordingEndsAt } from '../js/schedule.js';
 import { writeSnapshotsBranchConfig } from './snapshots-branch-config.js';
@@ -122,7 +123,7 @@ function commitAndMaybePush(message, { force = false } = {}) {
 async function recordOnce() {
   const state = await getNflState();
   const season = Number(state.season);
-  const week = Math.min(Math.max(state.week || 1, 1), 18);
+  const week = regularWeek(state);
   const user = await getUser(username);
   const [leagues, games, stats] = await Promise.all([
     getLeagues(user.user_id, season),
@@ -210,7 +211,7 @@ const start = Date.now();
 {
   const state = await getNflState();
   const season = Number(state.season);
-  const week = Math.min(Math.max(state.week || 1, 1), 18);
+  const week = regularWeek(state);
   const games = await getScoreboard(season, week).catch(() => []);
 
   if (!process.env.RECORD_LIVE_IGNORE_WINDOW && !shouldRecord(games)) {

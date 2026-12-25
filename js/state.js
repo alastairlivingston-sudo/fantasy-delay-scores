@@ -11,7 +11,7 @@ function read(key, fallback) {
   } catch { return fallback; }
 }
 function write(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* full/blocked */ }
+  try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
 }
 
 export function loadConfig() {
@@ -30,7 +30,13 @@ export function loadConfig() {
   if (config.mode === 'live') config.mode = 'watched';
   return config;
 }
-export function saveConfig(config) { write(CONFIG_KEY, config); }
+// Settings and watched ticks outrank recordings: if storage is full, drop the
+// recordings (the server has its own copy) rather than silently lose a tick.
+export function saveConfig(config) {
+  if (write(CONFIG_KEY, config)) return;
+  dropSnapshots(() => true);
+  write(CONFIG_KEY, config);
+}
 
 /* --- watched games ---
  * Keyed by SEASON+WEEK, not by league: "I watched SF @ LAR" is a fact about
@@ -98,7 +104,27 @@ const REFRESH_KEY = 'sss:refresh-quota';
 export function loadRefreshQuota() { return read(REFRESH_KEY, null); }
 export function saveRefreshQuota(quota) { write(REFRESH_KEY, quota); }
 
-const snapKey = (leagueId, week) => `sss:snap:${leagueId}:${week}`;
+const SNAP_PREFIX = 'sss:snap:';
+
+function dropSnapshots(shouldDrop) {
+  try {
+    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
+    for (const k of keys) {
+      if (k?.startsWith(SNAP_PREFIX) && shouldDrop(read(k, []))) localStorage.removeItem(k);
+    }
+  } catch { /* storage blocked */ }
+}
+
+/**
+ * Clear recordings from weeks that are over. Each league+week has its own key
+ * and nothing revisits an old one, so without this they pile up all season
+ * until storage is full and nothing at all can be saved.
+ */
+export function pruneOldSnapshots(now = Date.now()) {
+  dropSnapshots((snaps) => !(snaps.at?.(-1)?.t >= now - SNAP_MAX_AGE_MS));
+}
+
+const snapKey = (leagueId, week) => `${SNAP_PREFIX}${leagueId}:${week}`;
 
 export function loadSnapshots(leagueId, week) {
   return read(snapKey(leagueId, week), []);
@@ -108,6 +134,11 @@ export function appendSnapshot(leagueId, week, snapshot) {
   const cutoff = Date.now() - SNAP_MAX_AGE_MS;
   const snaps = loadSnapshots(leagueId, week).filter((s) => s.t >= cutoff);
   snaps.push(snapshot);
-  write(snapKey(leagueId, week), snaps.slice(-SNAP_MAX_COUNT));
-  return snaps;
+  // A full day of samples can exceed what the browser allows by itself. Shed
+  // the oldest half until it fits, so recording carries on.
+  let keep = snaps.slice(-SNAP_MAX_COUNT);
+  while (!write(snapKey(leagueId, week), keep) && keep.length > 1) {
+    keep = keep.slice(Math.ceil(keep.length / 2));
+  }
+  return keep;
 }

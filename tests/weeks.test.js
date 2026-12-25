@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  browseSeasonWeek, chooseDefaultWeek, followWeek, weekForSeason, weekOptions,
+  browseSeasonWeek, chooseDefaultWeek, followWeek, regularWeek, successorLeague, weekForSeason, weekOptions,
 } from '../js/weeks.js';
 
 test('browseSeasonWeek uses the live season + week when in season', () => {
@@ -62,4 +62,21 @@ test('followWeek keeps a chosen week until the NFL week changes', () => {
   const chosen = { season: 2026, week: 15, weekAsOf };
   assert.equal(followWeek(chosen, nfl(16)).week, 15);
   assert.equal(followWeek(chosen, nfl(17)).week, 17);
+});
+
+test('NFL playoffs: the week restarts at 1 but the regular season ended at 18', () => {
+  assert.equal(regularWeek(nfl(1, 'post')), 18);
+  assert.equal(regularWeek(nfl(16)), 16);
+  assert.deepEqual(browseSeasonWeek(nfl(1, 'post')), { season: 2026, week: 18 });
+});
+
+test('successorLeague follows the renewal link, then a unique name, else nothing', () => {
+  const old = { id: 'a', season: 2026, name: 'MTS' };
+  const renamed = { id: 'b', season: 2027, name: 'New name', previousId: 'a' };
+  const sameName = { id: 'c', season: 2027, name: 'MTS', previousId: null };
+  const oldSelf = { ...old, previousId: null };
+  assert.equal(successorLeague([oldSelf, sameName, renamed], old), renamed);
+  assert.equal(successorLeague([oldSelf, sameName], old), sameName);
+  assert.equal(successorLeague([sameName, { ...sameName, id: 'd' }], old), null, 'ambiguous');
+  assert.equal(successorLeague([oldSelf], old), null);
 });

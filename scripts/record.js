@@ -11,6 +11,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { getNflState, getUser, getLeagues, getMatchups, getScoreboard, getStats } from '../js/api.js';
 import { shouldAppend, isRollover } from '../js/snapshots.js';
+import { regularWeek } from '../js/weeks.js';
 import { pickStats } from '../js/newsflash.js';
 
 const dataDir = process.argv[2];
@@ -19,7 +20,7 @@ const username = process.env.SLEEPER_USERNAME || 'AlastairL';
 
 const state = await getNflState();
 let season = Number(state.season);
-let week = state.week;
+let week = regularWeek(state);
 if (process.env.FORCE_SEASON) season = Number(process.env.FORCE_SEASON);
 if (process.env.FORCE_WEEK) week = Number(process.env.FORCE_WEEK);
 else if (state.season_type !== 'regular' && state.season_type !== 'post') {

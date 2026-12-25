@@ -8,7 +8,7 @@ import { projectedFinal, scoreProjection, winProbability } from './project.js';
 import { buildFeed } from './newsflash.js';
 import { startRecorder } from './recorder.js';
 import {
-  browseSeasonWeek, chooseDefaultWeek, followWeek, weekForSeason, weekOptions,
+  browseSeasonWeek, chooseDefaultWeek, followWeek, successorLeague, weekForSeason, weekOptions,
 } from './weeks.js';
 import { quotaState, spendRefresh, resetsAt, WEEKLY_REFRESH_LIMIT } from './quota.js';
 import { isHighlightForGame } from './youtube.js';
@@ -24,6 +24,7 @@ const el = (tag, cls, text) => {
   return n;
 };
 
+store.pruneOldSnapshots();
 const config = store.loadConfig();
 let data = null; // {league, games, matchups, playerMeta, playerGames, projections, slots, ...}
 let stopRecorder = null;
@@ -54,6 +55,7 @@ async function fetchLeagues(userId, nfl) {
     .sort((a, b) => Number(b.season) - Number(a.season) || a.name.localeCompare(b.name))
     .map((lg) => ({
       id: lg.league_id, name: lg.name, season: Number(lg.season), teams: lg.total_rosters,
+      previousId: lg.previous_league_id || null,
     }));
 }
 
@@ -148,16 +150,40 @@ function showModeChoice() {
 
 /* ---------------- data loading ---------------- */
 
-// Bring the saved week up to date (see followWeek). True if it moved. A failed
-// lookup keeps the saved week rather than blocking the load.
+// Once a new season's games begin, carry the open league and the saved default
+// over to this year's version of them. Until then last season stays open, so
+// there's something to look at all summer. A failed lookup retries next launch.
+async function followSeason(nfl) {
+  const season = Number(nfl.season);
+  const behind = (s) => s && s < season;
+  if (nfl.season_type !== 'regular' || !config.userId
+    || !(behind(config.season) || behind(config.defaultSeason))) return;
+  const known = config.leagues || [];
+  const leagues = await fetchLeagues(config.userId, nfl).catch(() => null);
+  if (!leagues?.length) return;
+  const next = (id, from) => (behind(from) ? successorLeague(leagues,
+    { id, season: from, name: known.find((l) => l.id === id)?.name }) : null);
+
+  const open = next(config.leagueId, config.season);
+  if (open) Object.assign(config, { leagueId: open.id, season: open.season, week: null });
+  const def = next(config.defaultLeagueId, config.defaultSeason);
+  if (def) Object.assign(config, { defaultLeagueId: def.id, defaultSeason: def.season });
+  // Keep the old list while something still has to be matched by name.
+  if (!behind(config.season) && !behind(config.defaultSeason)) config.leagues = leagues;
+}
+
+// Bring the saved league and week up to date (see followSeason, followWeek).
+// True if either moved. A failed lookup keeps what was saved rather than
+// blocking the load.
 async function followCurrentWeek() {
   const nfl = await api.getNflState().catch(() => null);
   if (!nfl) { config.week ||= 1; return false; }
   nflState = nfl;
-  const before = config.week;
+  const before = `${config.leagueId}:${config.week}`;
+  await followSeason(nfl);
   Object.assign(config, followWeek(config, nfl));
   store.saveConfig(config);
-  return config.week !== before;
+  return `${config.leagueId}:${config.week}` !== before;
 }
 
 function scoreStarters(pids, playerMeta, league) {
@@ -810,12 +836,10 @@ async function enterHighlights(targetWeek) {
   showLoading(true);
   $('#hl-error').hidden = true;
   try {
-    // Anchor to a season + newest browsable week once; week navigation reuses it.
-    if (hl.currentWeek == null) {
-      const base = browseSeasonWeek(await api.getNflState());
-      hl.season = base.season;
-      hl.currentWeek = base.week;
-    }
+    // Anchor to a season + newest browsable week; week navigation reuses it.
+    const base = browseSeasonWeek(await api.getNflState());
+    hl.season = base.season;
+    hl.currentWeek = base.week;
     // Default to the most recent week that actually has finished games, so the
     // "latest game week" never opens empty mid-week before kickoff.
     let week = targetWeek;
@@ -1114,6 +1138,13 @@ async function refreshOnResume() {
   if (document.hidden) return;
   checkForUpdate();
   if (!$('#view-highlights').hidden) {
+    // Backgrounded across a week or season change: re-anchor, don't just reload.
+    const nfl = await api.getNflState().catch(() => null);
+    const base = nfl && browseSeasonWeek(nfl);
+    if (base && hl.week != null && (base.season !== hl.season || base.week !== hl.currentWeek)) {
+      await enterHighlights();
+      return;
+    }
     if (hl.week != null) await loadHighlightsWeek(hl.week).catch(() => { /* transient */ });
     autoCheckIfStale();
     return;
